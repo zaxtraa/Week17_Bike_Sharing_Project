@@ -1,0 +1,28 @@
+
+Call:
+lm(formula = cnt ~ temp + hum + windspeed + season_name + weather_name + 
+    working_day, data = day_clean)
+
+Residuals:
+    Min      1Q  Median      3Q     Max 
+-3714.8  -918.5  -243.6  1059.9  4214.4 
+
+Coefficients:
+                            Estimate Std. Error t value Pr(>|t|)    
+(Intercept)                   3024.4      349.3   8.659  < 2e-16 ***
+temp                          6159.1      481.1  12.802  < 2e-16 ***
+hum                          -2608.2      461.1  -5.656 2.23e-08 ***
+windspeed                    -3306.0      674.5  -4.901 1.18e-06 ***
+season_nameSummer              932.3      178.6   5.220 2.34e-07 ***
+season_nameFall                483.2      235.6   2.051   0.0406 *  
+season_nameWinter             1499.6      152.4   9.841  < 2e-16 ***
+weather_nameMist/Cloudy       -232.3      127.7  -1.818   0.0694 .  
+weather_nameLight Rain/Snow  -1929.7      326.8  -5.905 5.43e-09 ***
+working_dayWorking Day         155.0      103.7   1.496   0.1352    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Residual standard error: 1296 on 721 degrees of freedom
+Multiple R-squared:  0.5577,	Adjusted R-squared:  0.5522 
+F-statistic:   101 on 9 and 721 DF,  p-value: < 2.2e-16
+

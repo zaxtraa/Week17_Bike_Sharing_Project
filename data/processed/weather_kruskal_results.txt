@@ -1,0 +1,6 @@
+
+	Kruskal-Wallis rank sum test
+
+data:  cnt by weather_name
+Kruskal-Wallis chi-squared = 67.175, df = 2, p-value = 2.589e-15
+

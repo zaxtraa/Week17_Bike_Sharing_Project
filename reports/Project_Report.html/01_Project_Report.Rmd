@@ -1,0 +1,637 @@
+---
+title: "Transportation Demand Analytics and Predictive Intelligence System"
+subtitle: "Week 17 R Language Final Project"
+author: "Student Name"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    theme: readable
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 8, fig.height = 5)
+required_packages <- c(
+  "tidyverse", "lubridate", "car", "effectsize", "lmtest",
+  "forecast", "caret", "pROC", "knitr"
+)
+missing_packages <- required_packages[
+  !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
+]
+if (length(missing_packages) > 0) {
+  install.packages(missing_packages, repos = "https://cloud.r-project.org")
+}
+invisible(lapply(required_packages, library, character.only = TRUE))
+
+project_dir <- "/content/Week17_Bike_Sharing_Project"
+raw_dir <- file.path(project_dir, "data", "raw")
+processed_dir <- file.path(project_dir, "data", "processed")
+output_dir <- file.path(project_dir, "outputs")
+figure_dir <- file.path(output_dir, "figures")
+table_dir <- file.path(output_dir, "tables")
+dir.create(processed_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(table_dir, recursive = TRUE, showWarnings = FALSE)
+
+day_path <- file.path(raw_dir, "day.csv")
+hour_path <- file.path(raw_dir, "hour.csv")
+if (!file.exists(day_path) || !file.exists(hour_path)) {
+  stop("Could not find day.csv and hour.csv in data/raw. Check project_dir.")
+}
+
+parse_bike_date <- function(x) {
+  parsed <- lubridate::parse_date_time(
+    as.character(x), orders = c("mdy", "ymd", "dmy"),
+    quiet = TRUE
+  )
+  as.Date(parsed)
+}
+
+day_raw <- read.csv(day_path)
+hour_raw <- read.csv(hour_path)
+
+day <- day_raw %>%
+  mutate(
+    dteday = parse_bike_date(dteday),
+    season_name = factor(season, levels = 1:4,
+                         labels = c("Spring", "Summer", "Fall", "Winter")),
+    weather_name = factor(weathersit, levels = 1:4,
+                          labels = c("Clear", "Mist or Cloudy",
+                                     "Light Rain or Snow",
+                                     "Heavy Rain or Snow")),
+    day_type = factor(workingday, levels = c(0, 1),
+                      labels = c("Non-working Day", "Working Day"))
+  ) %>%
+  filter(!is.na(dteday), !is.na(cnt)) %>%
+  arrange(dteday)
+
+hour <- hour_raw %>%
+  mutate(
+    dteday = parse_bike_date(dteday),
+    season_name = factor(season, levels = 1:4,
+                         labels = c("Spring", "Summer", "Fall", "Winter")),
+    weather_name = factor(weathersit, levels = 1:4,
+                          labels = c("Clear", "Mist or Cloudy",
+                                     "Light Rain or Snow",
+                                     "Heavy Rain or Snow"))
+  ) %>%
+  filter(!is.na(dteday))
+
+if (nrow(day) == 0) stop("No daily records remain after date parsing.")
+```
+
+# 1. Executive Summary
+
+This project examines bicycle-sharing demand using the UCI Bike Sharing Dataset. The analysis uses daily and hourly rental records, weather conditions, seasonal information, and working-day indicators to describe demand patterns and develop statistical and predictive models.
+
+The central decision question is:
+
+**How can transportation operators use historical bicycle rental patterns and weather conditions to predict demand and improve bicycle availability?**
+
+The report generates its numerical results and figures from the dataset when it is knitted. Interpret the outputs in the context of the observed data; the dataset is observational, so associations should not be described as proof of causation.
+
+# 2. Industry Scenario and Research Questions
+
+Bicycle-sharing operators need to position bicycles where and when customers are likely to rent them. Demand may vary with season, weather, and whether a day is a working day. Understanding these patterns can support planning for bicycle availability and operational resources.
+
+The project addresses these questions:
+
+1. How do weather conditions, seasons, and working days relate to bicycle rental demand?
+2. Which factors are associated with and help predict the number of rentals?
+3. Can historical rental data and contextual variables classify days as high or low demand?
+
+# 3. Dataset Description and Source
+
+The project uses the UCI Bike Sharing Dataset, which contains hourly and daily rental records.
+
+- `day.csv`: daily observations.
+- `hour.csv`: hourly observations.
+- `cnt`: total rentals.
+- `casual` and `registered`: rental counts by user type.
+- Weather and calendar fields describe conditions associated with each observation.
+
+**Source:** UCI Machine Learning Repository, Bike Sharing Dataset  
+https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset
+
+```{r dataset-overview}
+dataset_overview <- tibble(
+  Dataset = c("Daily", "Hourly"),
+  Rows = c(nrow(day_raw), nrow(hour_raw)),
+  Columns = c(ncol(day_raw), ncol(hour_raw))
+)
+knitr::kable(dataset_overview, caption = "Dataset dimensions")
+```
+
+```{r data-preview}
+knitr::kable(head(day, 6), caption = "First six daily observations")
+```
+
+# 4. Data Cleaning and Preparation
+
+The date field is converted to a Date object. Season, weather, and working-day codes are converted into readable categories. Records with invalid dates or missing rental totals are excluded from the analysis data used in this report.
+
+The following checks summarize missing values and duplicate rows in the original data.
+
+```{r quality-checks}
+quality_summary <- tibble(
+  Dataset = c("Daily", "Hourly"),
+  Missing_Cells = c(sum(is.na(day_raw)), sum(is.na(hour_raw))),
+  Duplicate_Rows = c(
+    sum(duplicated(day_raw)),
+    sum(duplicated(hour_raw))
+  ),
+  Rows_After_Date_Check = c(nrow(day), nrow(hour))
+)
+knitr::kable(quality_summary, caption = "Data quality checks")
+write.csv(quality_summary,
+          file.path(table_dir, "data_quality_summary.csv"),
+          row.names = FALSE)
+
+write.csv(day, file.path(processed_dir, "day_cleaned.csv"), row.names = FALSE)
+write.csv(hour, file.path(processed_dir, "hour_cleaned.csv"), row.names = FALSE)
+write.csv(day, file.path(project_dir, "05_Cleaned_Dataset.csv"), row.names = FALSE)
+```
+
+**Preparation note:** The cleaned dataset retains the original rental-count variables. For high/low demand classification, `cnt`, `casual`, and `registered` are not used as predictors because they directly reveal or contribute to the target rental total.
+
+# 5. Exploratory Data Analysis
+
+## 5.1 Distribution of daily rentals
+
+```{r eda-distribution}
+ggplot(day, aes(x = cnt)) +
+  geom_histogram(bins = 30, fill = "steelblue", color = "white") +
+  labs(title = "Distribution of Daily Bicycle Rentals",
+       x = "Daily rentals", y = "Number of days") +
+  theme_minimal()
+```
+
+## 5.2 Rental demand by season
+
+```{r eda-season}
+season_summary <- day %>%
+  group_by(season_name) %>%
+  summarise(
+    Mean_Rentals = mean(cnt, na.rm = TRUE),
+    Median_Rentals = median(cnt, na.rm = TRUE),
+    Days = n(), .groups = "drop"
+  )
+knitr::kable(season_summary, digits = 2,
+             caption = "Daily rental summary by season")
+
+ggplot(season_summary, aes(season_name, Mean_Rentals)) +
+  geom_col(fill = "steelblue") +
+  labs(title = "Average Daily Rentals by Season",
+       x = "Season", y = "Average rentals") +
+  theme_minimal()
+```
+
+## 5.3 Rental demand by weather
+
+```{r eda-weather}
+weather_summary <- day %>%
+  group_by(weather_name) %>%
+  summarise(
+    Mean_Rentals = mean(cnt, na.rm = TRUE),
+    Days = n(), .groups = "drop"
+  )
+knitr::kable(weather_summary, digits = 2,
+             caption = "Daily rental summary by weather")
+
+ggplot(weather_summary, aes(weather_name, Mean_Rentals)) +
+  geom_col(fill = "seagreen") +
+  labs(title = "Average Daily Rentals by Weather",
+       x = "Weather condition", y = "Average rentals") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+## 5.4 Relationship between temperature and rentals
+
+```{r eda-temperature}
+ggplot(day, aes(temp, cnt)) +
+  geom_point(alpha = 0.55) +
+  geom_smooth(method = "lm", se = TRUE, color = "darkorange") +
+  labs(title = "Temperature and Daily Rentals",
+       x = "Normalized temperature", y = "Daily rentals") +
+  theme_minimal()
+```
+
+## 5.5 Hourly rental pattern
+
+```{r eda-hour}
+hour_summary <- hour %>%
+  group_by(hr) %>%
+  summarise(Mean_Rentals = mean(cnt, na.rm = TRUE), .groups = "drop")
+
+ggplot(hour_summary, aes(hr, Mean_Rentals)) +
+  geom_line(color = "steelblue", linewidth = 0.8) +
+  geom_point(color = "steelblue") +
+  scale_x_continuous(breaks = seq(0, 23, by = 2)) +
+  labs(title = "Average Hourly Bicycle Rentals",
+       x = "Hour of day", y = "Average rentals") +
+  theme_minimal()
+```
+
+## 5.6 Daily rentals over time
+
+```{r eda-time}
+ggplot(day, aes(dteday, cnt)) +
+  geom_line(color = "steelblue", linewidth = 0.5) +
+  labs(title = "Daily Bicycle Rentals Over Time",
+       x = "Date", y = "Daily rentals") +
+  theme_minimal()
+```
+
+## 5.7 Correlation analysis
+
+```{r correlation}
+numeric_vars <- day %>%
+  select(temp, atemp, hum, windspeed, cnt)
+correlation_matrix <- cor(numeric_vars, use = "complete.obs")
+knitr::kable(round(correlation_matrix, 3),
+             caption = "Correlation matrix for selected numeric variables")
+write.csv(round(correlation_matrix, 3),
+          file.path(table_dir, "correlation_matrix.csv"))
+```
+
+# 6. Inferential Statistics and Hypothesis Testing
+
+## 6.1 Seasonal differences: one-way ANOVA
+
+- **H0:** Mean daily rental demand is equal across seasons.
+- **H1:** At least one season has a different mean daily rental demand.
+
+```{r season-anova}
+season_anova <- aov(cnt ~ season_name, data = day)
+summary(season_anova)
+effectsize::eta_squared(season_anova)
+TukeyHSD(season_anova)
+car::leveneTest(cnt ~ season_name, data = day)
+```
+
+## 6.2 Weather differences: Kruskal-Wallis test
+
+- **H0:** Rental-demand distributions are the same across weather categories.
+- **H1:** At least one weather category differs.
+
+```{r weather-kruskal}
+kruskal.test(cnt ~ weather_name, data = day)
+```
+
+## 6.3 Working-day comparison: Welch two-sample t-test
+
+- **H0:** Mean daily rentals are equal for working and non-working days.
+- **H1:** Mean daily rentals differ between the two day types.
+
+```{r workingday-test}
+day %>%
+  group_by(day_type) %>%
+  summarise(
+    Mean_Rentals = mean(cnt),
+    SD_Rentals = sd(cnt),
+    Count = n(),
+    .groups = "drop"
+  ) %>%
+  knitr::kable(digits = 2)
+
+t.test(cnt ~ day_type, data = day, var.equal = FALSE)
+```
+
+## 6.4 Temperature and rentals: Pearson correlation
+
+```{r temperature-correlation}
+cor.test(day$temp, day$cnt, method = "pearson")
+```
+
+**Interpretation guidance:** For each test, report the null and alternative hypotheses, test statistic, p-value, and effect size where applicable. At a 0.05 significance level, a p-value below 0.05 is evidence against the null hypothesis. Statistical significance does not establish causation.
+
+# 7. Multiple Linear Regression
+
+The daily rental count is modeled using temperature, humidity, wind speed, season, weather, and working-day status. `atemp` is not included alongside `temp` because these two variables are highly correlated in the dataset. Rental-count components are not used as predictors.
+
+```{r linear-regression}
+linear_model <- lm(
+  cnt ~ temp + hum + windspeed + season_name + weather_name + day_type,
+  data = day
+)
+summary(linear_model)
+```
+
+## 7.1 Model performance and multicollinearity
+
+```{r regression-performance}
+model_summary <- summary(linear_model)
+regression_metrics <- tibble(
+  R_squared = model_summary$r.squared,
+  Adjusted_R_squared = model_summary$adj.r.squared,
+  Residual_Standard_Error = model_summary$sigma
+)
+knitr::kable(regression_metrics, digits = 4,
+             caption = "Linear regression model summary")
+
+car::vif(linear_model)
+```
+
+## 7.2 Regression diagnostics
+
+```{r regression-diagnostics, fig.height=7}
+par(mfrow = c(2, 2))
+plot(linear_model)
+par(mfrow = c(1, 1))
+
+lmtest::bptest(linear_model)
+
+res <- residuals(linear_model)
+if (length(res) > 5000) {
+  set.seed(123)
+  res <- sample(res, 5000)
+}
+shapiro.test(res)
+```
+
+## 7.3 Actual versus fitted values
+
+```{r fitted-values}
+regression_plot_data <- tibble(
+  Actual = day$cnt,
+  Predicted = fitted(linear_model)
+)
+
+ggplot(regression_plot_data, aes(Actual, Predicted)) +
+  geom_point(alpha = 0.6) +
+  geom_abline(slope = 1, intercept = 0,
+              color = "red", linetype = "dashed") +
+  labs(title = "Actual versus Fitted Daily Rentals",
+       x = "Actual rentals", y = "Fitted rentals") +
+  theme_minimal()
+```
+
+**Interpretation guidance:** Discuss coefficient direction and p-values, R-squared, adjusted R-squared, VIF, and residual diagnostics. The fitted-value plot and in-sample fit are not independent test-set performance estimates.
+
+# 8. Logistic Regression: High versus Low Demand
+
+The binary target is created from the median daily rental count. Days above the median are labeled High Demand; the remaining days are labeled Low Demand. The rental total and its components are excluded from predictors to prevent target leakage.
+
+```{r classification-setup}
+set.seed(123)
+demand_threshold <- median(day$cnt, na.rm = TRUE)
+
+class_data <- day %>%
+  mutate(
+    demand_level = factor(
+      if_else(cnt > demand_threshold, "High", "Low"),
+      levels = c("Low", "High")
+    )
+  ) %>%
+  select(demand_level, temp, hum, windspeed,
+         season_name, weather_name, day_type) %>%
+  drop_na()
+
+class_index <- caret::createDataPartition(
+  class_data$demand_level, p = 0.80, list = FALSE
+)
+train_data <- class_data[class_index, ]
+test_data <- class_data[-class_index, ]
+
+table(train_data$demand_level)
+table(test_data$demand_level)
+```
+
+```{r logistic-model}
+logistic_model <- glm(
+  demand_level ~ temp + hum + windspeed +
+    season_name + weather_name + day_type,
+  data = train_data,
+  family = binomial()
+)
+summary(logistic_model)
+
+odds_ratios <- exp(coef(logistic_model))
+knitr::kable(
+  data.frame(Term = names(odds_ratios),
+             Odds_Ratio = as.numeric(odds_ratios)),
+  digits = 3,
+  caption = "Logistic regression odds ratios"
+)
+```
+
+## 8.1 Test-set evaluation
+
+```{r classification-evaluation}
+test_prob <- predict(logistic_model, newdata = test_data, type = "response")
+test_pred <- factor(
+  ifelse(test_prob >= 0.50, "High", "Low"),
+  levels = c("Low", "High")
+)
+
+conf_mat <- caret::confusionMatrix(
+  data = test_pred,
+  reference = test_data$demand_level,
+  positive = "High"
+)
+conf_mat
+
+roc_obj <- pROC::roc(
+  response = test_data$demand_level,
+  predictor = test_prob,
+  levels = c("Low", "High"),
+  direction = "<",
+  quiet = TRUE
+)
+plot(roc_obj, main = "ROC Curve - High Demand Classification")
+pROC::auc(roc_obj)
+
+classification_metrics <- tibble(
+  Accuracy = unname(conf_mat$overall["Accuracy"]),
+  Precision = unname(conf_mat$byClass["Precision"]),
+  Recall = unname(conf_mat$byClass["Recall"]),
+  F1 = unname(conf_mat$byClass["F1"]),
+  AUC = as.numeric(pROC::auc(roc_obj))
+)
+knitr::kable(classification_metrics, digits = 4,
+             caption = "Classification performance on the test set")
+```
+
+**Interpretation guidance:** Report the class counts, 0.50 probability threshold, confusion matrix, accuracy, precision, recall, F1-score, and AUC. This is a random stratified split; because the data are time-ordered, a chronological evaluation would be a useful additional check before operational use.
+
+# 9. ANCOVA and Factorial ANOVA
+
+## 9.1 ANCOVA
+
+This supplementary analysis examines rental count in relation to temperature and humidity. The interaction model is checked to assess whether the temperature relationship varies with humidity.
+
+```{r ancova}
+ancova_interaction <- lm(cnt ~ temp * hum, data = day)
+anova(ancova_interaction)
+
+ancova_model <- lm(cnt ~ temp + hum, data = day)
+car::Anova(ancova_model, type = 2)
+summary(ancova_model)
+effectsize::eta_squared(ancova_model, partial = TRUE)
+```
+
+## 9.2 Factorial ANOVA
+
+```{r factorial-anova}
+factorial_model <- lm(
+  cnt ~ season_name * day_type,
+  data = day
+)
+car::Anova(factorial_model, type = 3)
+effectsize::eta_squared(factorial_model, partial = TRUE)
+```
+
+## 9.3 Assumption checks and seasonal comparisons
+
+```{r anova-checks}
+car::leveneTest(cnt ~ interaction(season_name, day_type), data = day)
+
+factorial_residuals <- residuals(factorial_model)
+if (length(factorial_residuals) > 5000) {
+  set.seed(123)
+  factorial_residuals <- sample(factorial_residuals, 5000)
+}
+shapiro.test(factorial_residuals)
+
+TukeyHSD(aov(cnt ~ season_name, data = day))
+```
+
+```{r season-workingday-plot}
+ggplot(day, aes(season_name, cnt, fill = day_type)) +
+  stat_summary(fun = mean, geom = "col",
+               position = position_dodge(width = 0.8)) +
+  labs(title = "Mean Rentals by Season and Day Type",
+       x = "Season", y = "Mean daily rentals", fill = "Day type") +
+  theme_minimal()
+```
+
+**Interpretation guidance:** Report the main effects and interaction results. If the relevant interaction or homogeneity-of-slopes assumption is not supported, qualify the interpretation. These are observational comparisons, not randomized experiments.
+
+# 10. Time-Series Analysis and Forecasting
+
+The daily rental series is ordered by its actual date. The analysis checks date continuity before applying a weekly seasonal time-series model.
+
+```{r timeseries-check}
+date_gaps <- diff(sort(unique(day$dteday)))
+gap_summary <- tibble(
+  Number_of_dates = n_distinct(day$dteday),
+  Minimum_date = min(day$dteday),
+  Maximum_date = max(day$dteday),
+  Number_of_gaps_not_one_day = sum(date_gaps != 1)
+)
+knitr::kable(gap_summary, caption = "Daily date coverage check")
+
+if (any(date_gaps != 1)) {
+  stop("The daily series has missing calendar dates. Investigate gaps before STL and forecasting.")
+}
+```
+
+## 10.1 Trend and seasonal decomposition
+
+```{r timeseries-decomposition}
+rental_ts <- ts(day$cnt, frequency = 7)
+plot(rental_ts, main = "Daily Bicycle Rental Time Series",
+     ylab = "Rentals", xlab = "Time")
+
+decomp <- stl(rental_ts, s.window = "periodic", robust = TRUE)
+plot(decomp)
+```
+
+## 10.2 Chronological holdout and seasonal-naive baseline
+
+```{r timeseries-forecast}
+n <- length(rental_ts)
+train_n <- floor(0.80 * n)
+
+train_ts <- ts(rental_ts[1:train_n], frequency = 7)
+test_values <- as.numeric(rental_ts[(train_n + 1):n])
+
+baseline_model <- forecast::snaive(
+  train_ts, h = length(test_values)
+)
+baseline_predictions <- as.numeric(baseline_model$mean)
+
+forecast_metrics <- tibble(
+  MAE = mean(abs(test_values - baseline_predictions)),
+  RMSE = sqrt(mean((test_values - baseline_predictions)^2)),
+  MAPE_percent = mean(
+    abs((test_values - baseline_predictions) / test_values),
+    na.rm = TRUE
+  ) * 100
+)
+knitr::kable(forecast_metrics, digits = 3,
+             caption = "Seasonal-naive chronological holdout metrics")
+
+forecast_comparison <- tibble(
+  Index = seq_along(test_values),
+  Actual = test_values,
+  Predicted = baseline_predictions
+)
+
+ggplot(forecast_comparison, aes(Index)) +
+  geom_line(aes(y = Actual, color = "Actual")) +
+  geom_line(aes(y = Predicted, color = "Seasonal naive forecast")) +
+  labs(title = "Actual versus Baseline Forecast",
+       x = "Test-set day", y = "Daily rentals", color = "") +
+  theme_minimal()
+```
+
+## 10.3 Forecast next 30 days
+
+```{r future-forecast}
+final_baseline <- forecast::snaive(rental_ts, h = 30)
+plot(final_baseline, main = "30-Day Seasonal-Naive Rental Forecast")
+
+future_forecast_table <- data.frame(
+  Forecast_Date = seq(max(day$dteday) + 1, by = "day", length.out = 30),
+  Forecast = as.numeric(final_baseline$mean),
+  Lower_80 = as.numeric(final_baseline$lower[, "80%"]),
+  Upper_80 = as.numeric(final_baseline$upper[, "80%"])
+)
+knitr::kable(head(future_forecast_table, 10), digits = 2,
+             caption = "First 10 days of the 30-day forecast")
+```
+
+**Interpretation guidance:** Describe the observed trend and weekly seasonal pattern, then report the chronological holdout MAE, RMSE, and MAPE. The seasonal-naive model is a baseline, not proof that future demand will follow the same pattern.
+
+# 11. Executive Dashboard
+
+The project dashboard is provided separately in the `dashboard` folder. The HTML dashboard summarizes total rentals, average daily rentals, the highest-demand date, and charts comparing daily trends, seasons, weather, and day type.
+
+The dashboard is a descriptive summary of the historical data. It should be used alongside the predictive model results rather than as a substitute for model evaluation.
+
+# 12. Findings, Recommendations, and Limitations
+
+Complete this section after reviewing the actual results produced above.
+
+## 12.1 Main findings
+
+- **Seasonal pattern:** Describe which season has the highest and lowest average rentals based on Section 5.2.
+- **Weather pattern:** Describe how average rentals vary across weather categories based on Section 5.3.
+- **Working-day pattern:** Use the group summaries and test in Section 6.3.
+- **Regression:** Identify important predictors using the coefficients, p-values, R-squared, adjusted R-squared, and diagnostic results.
+- **Classification:** Report the test-set accuracy, precision, recall, F1-score, and AUC.
+- **Forecasting:** Report the seasonal-naive holdout errors and describe the forecast cautiously.
+
+## 12.2 Operational recommendations
+
+Use the findings to inform bicycle availability planning. Operators may consider historical demand patterns by season, weather, time of day, and day type when planning bicycle distribution and staffing. Any operational changes should be monitored against new demand data.
+
+## 12.3 Limitations and ethical considerations
+
+This dataset contains historical observational records. Relationships in the data do not establish cause and effect. The classification target is defined using the median daily rental count, so the meaning of “high demand” depends on this project-specific threshold. The random classification split does not fully simulate future deployment; chronological validation is recommended. Forecasts are baseline estimates and may not capture unusual events or structural changes. The dataset source and terms should be acknowledged, and the data should not be used to make unsupported claims about individual riders.
+
+# 13. References
+
+1. Fanaee-T, H. and Gama, J. (2013). Event labeling combining ensemble detectors and background knowledge. *Progress in Artificial Intelligence*. The Bike Sharing Dataset is available through the UCI Machine Learning Repository.
+2. UCI Machine Learning Repository. Bike Sharing Dataset. https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset
+3. R Core Team. R: A language and environment for statistical computing. https://www.r-project.org/
+
+---
+
+**Reproducibility note:** This report reads the original `day.csv` and `hour.csv` files from `data/raw`, recreates the analysis datasets, and generates tables and figures when knitted. Confirm the project path and package availability before rendering. Review all generated outputs and complete the findings section using your actual results before submission.

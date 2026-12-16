@@ -1,0 +1,11 @@
+"Variable","Odds_Ratio"
+"(Intercept)",0.326466203523705
+"temp",5188.32094892676
+"hum",0.0118801122901772
+"windspeed",0.00149461296500597
+"season_nameSummer",4.17184025323655
+"season_nameFall",1.67339653866148
+"season_nameWinter",6.71714555893538
+"weather_nameMist/Cloudy",0.783719149883421
+"weather_nameLight Rain/Snow",0.100503367174797
+"working_dayWorking Day",0.945494856606782

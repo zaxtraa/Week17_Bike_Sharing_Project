@@ -1,0 +1,5 @@
+             Df    Sum Sq   Mean Sq F value Pr(>F)    
+season_name   3 9.506e+08 316865289   128.8 <2e-16 ***
+Residuals   727 1.789e+09   2460715                   
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1

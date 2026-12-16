@@ -1,0 +1,12 @@
+
+	Pearson's product-moment correlation
+
+data:  day_clean$temp and day_clean$cnt
+t = 21.759, df = 729, p-value < 2.2e-16
+alternative hypothesis: true correlation is not equal to 0
+95 percent confidence interval:
+ 0.5814369 0.6695422
+sample estimates:
+     cor 
+0.627494 
+

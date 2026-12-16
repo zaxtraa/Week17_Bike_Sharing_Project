@@ -1,0 +1,29 @@
+
+Call:
+glm(formula = demand_level ~ temp + hum + windspeed + season_name + 
+    weather_name + working_day, family = binomial(link = "logit"), 
+    data = train_data)
+
+Coefficients:
+                            Estimate Std. Error z value Pr(>|z|)    
+(Intercept)                 -1.11943    0.81455  -1.374 0.169353    
+temp                         8.55417    1.17900   7.255 4.00e-13 ***
+hum                         -4.43289    1.11345  -3.981 6.86e-05 ***
+windspeed                   -6.50589    1.58987  -4.092 4.27e-05 ***
+season_nameSummer            1.42836    0.40451   3.531 0.000414 ***
+season_nameFall              0.51486    0.51528   0.999 0.317709    
+season_nameWinter            1.90466    0.36614   5.202 1.97e-07 ***
+weather_nameMist/Cloudy     -0.24370    0.28141  -0.866 0.386485    
+weather_nameLight Rain/Snow -2.29756    1.09934  -2.090 0.036623 *  
+working_dayWorking Day      -0.05605    0.23653  -0.237 0.812694    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+(Dispersion parameter for binomial family taken to be 1)
+
+    Null deviance: 810.98  on 584  degrees of freedom
+Residual deviance: 524.09  on 575  degrees of freedom
+AIC: 544.09
+
+Number of Fisher Scoring iterations: 6
+

@@ -1,0 +1,7 @@
+                 GVIF Df GVIF^(1/(2*Df))
+temp         3.369325  1        1.835572
+hum          1.873643  1        1.368811
+windspeed    1.186928  1        1.089462
+season_name  3.504848  3        1.232475
+weather_name 1.780069  2        1.155072
+working_day  1.010191  1        1.005082

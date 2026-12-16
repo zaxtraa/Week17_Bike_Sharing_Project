@@ -1,0 +1,10 @@
+Anova Table (Type II tests)
+
+Response: cnt
+                     Sum Sq  Df F value    Pr(>F)    
+temp              297980606   1 150.661 < 2.2e-16 ***
+season_name       169887890   3  28.632 < 2.2e-16 ***
+temp:season_name   60992493   3  10.279 1.241e-06 ***
+Residuals        1429966424 723                      
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1

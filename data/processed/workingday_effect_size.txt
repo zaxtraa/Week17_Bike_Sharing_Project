@@ -1,0 +1,5 @@
+Cohen's d |        95% CI
+-------------------------
+-0.13     | [-0.29, 0.02]
+[36m
+- Estimated using pooled SD.[39m
